@@ -1,0 +1,1243 @@
+<!DOCTYPE html>
+<html lang="es" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>DiagramLab</title>
+      <link rel="icon" type="image/png" sizes="32x32" href="algoritmo.png">
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Google Font Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- html2canvas & jsPDF for PNG/PDF Export -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <style>
+        /* Dotted Grid Background */
+        .canvas-grid {
+            background-color: #f8fafc;
+            background-image: radial-gradient(#cbd5e1 1.25px, transparent 1.25px);
+            background-size: 24px 24px;
+        }
+        .dark .canvas-grid {
+            background-color: #0f172a;
+            background-image: radial-gradient(#334155 1.25px, transparent 1.25px);
+        }
+
+        /* Hide scrollbars cleanly */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        /* Connection Port Hover */
+        .port {
+            opacity: 0;
+            transition: opacity 0.15s ease, transform 0.15s ease;
+        }
+        .diagram-node:hover .port,
+        .node-selected .port,
+        .connecting-mode .port {
+            opacity: 1;
+        }
+        .port:hover {
+            transform: scale(1.3);
+        }
+
+        /* Selected Node Ring */
+        .node-selected {
+            filter: drop-shadow(0 0 0 3px rgba(79, 70, 229, 0.5));
+        }
+
+        /* Touch optimization for canvas */
+        #canvas-viewport {
+            touch-action: none;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+
+        /* Crisp SVG Edge Labels */
+        .edge-label-badge {
+            pointer-events: auto;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen overflow-hidden flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 font-sans antialiased">
+
+    <!-- ==================== TOP NAVBAR ==================== -->
+    <header class="h-14 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 sm:px-4 flex items-center justify-between gap-2 z-30 shrink-0 shadow-sm">
+        <!-- Brand Logo & Mobile Sidebar Toggle -->
+        <div class="flex items-center gap-2 shrink-0">
+            <button id="btn-toggle-sidebar" title="Mostrar / Ocultar herramientas" class="md:hidden p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+            </button>
+           <div class="w-8 h-8 rounded-lg bg-transparent flex items-center justify-center text-indigo-600 shadow-sm">
+
+                <img src="esquema.png" alt="">
+                  
+            </div>
+            <span class="font-bold text-base tracking-tight hidden sm:inline">Diagram<span class="text-indigo-600 dark:text-indigo-400">Lab</span></span>
+        </div>
+
+        <!-- Mode Selector -->
+        <div class="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl gap-1 overflow-x-auto no-scrollbar">
+            <button data-mode="flowchart" class="mode-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap">
+                Flujo
+            </button>
+            <button data-mode="uml" class="mode-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap">
+                Clases UML
+            </button>
+            <button data-mode="erd" class="mode-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap">
+                Entidad-Relación
+            </button>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <button id="btn-load-example" title="Cargar ejemplo en esta hoja" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 border border-indigo-200 dark:border-indigo-800 transition-colors hidden lg:flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+                Ejemplo
+            </button>
+            <button id="btn-new-sheet" title="Agregar hoja nueva en blanco" class="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg text-xs font-medium bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-800 transition-colors flex items-center gap-1">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                <span class="hidden md:inline">Nueva Hoja</span>
+            </button>
+            <button id="btn-delete-selected" title="Eliminar seleccionado" class="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors disabled:opacity-30" disabled>
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+            </button>
+            <button id="btn-clear-canvas" title="Limpiar lienzo actual" class="p-1.5 rounded-lg text-slate-500 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/50 transition-colors">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+            </button>
+            <div class="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 hidden sm:block"></div>
+            <button id="btn-export-png" title="Descargar PNG" class="px-2 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors hidden sm:inline-flex items-center gap-1">
+                PNG
+            </button>
+            <button id="btn-export-pdf" title="Descargar PDF" class="px-2 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors hidden sm:inline-flex items-center gap-1">
+                PDF
+            </button>
+            <button id="btn-theme-toggle" title="Modo claro / oscuro" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+                <svg class="w-4 h-4 hidden dark:block text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+                <svg class="w-4 h-4 block dark:hidden text-slate-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+            </button>
+        </div>
+    </header>
+
+    <!-- ==================== MAIN WORKSPACE ==================== -->
+    <div class="flex flex-1 overflow-hidden relative">
+
+        <!-- Mobile Backdrop Overlay -->
+        <div id="sidebar-backdrop" class="fixed inset-0 bg-slate-950/40 backdrop-blur-[1px] z-20 hidden md:hidden"></div>
+
+        <!-- Left Sidebar: Dynamic Palette -->
+        <aside id="sidebar-palette" class="fixed md:static inset-y-0 left-0 w-64 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col shrink-0 z-30 md:z-20 overflow-y-auto transform -translate-x-full md:translate-x-0 transition-transform duration-200 ease-in-out shadow-xl md:shadow-none">
+            <div class="p-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                <div>
+                    <h2 class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Figuras y Nodos</h2>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Arrastra hacia el lienzo o toca.</p>
+                </div>
+                <button id="btn-close-sidebar" class="md:hidden p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+            <div id="palette-shapes" class="p-3 flex flex-col gap-2"></div>
+
+            <div class="p-3 border-t border-slate-100 dark:border-slate-800 mt-2">
+                <h2 class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Conectores</h2>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Selecciona y arrastra desde el punto azul de un nodo.</p>
+            </div>
+            <div id="palette-connectors" class="p-3 pt-0 flex flex-col gap-1.5"></div>
+
+            <!-- Mobile-only quick actions -->
+            <div class="p-3 border-t border-slate-100 dark:border-slate-800 mt-auto flex flex-col gap-2 lg:hidden">
+                <button id="btn-load-example-mobile" class="w-full py-2 px-3 rounded-lg text-xs font-medium bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                    Cargar Ejemplo
+                </button>
+                <div class="grid grid-cols-2 gap-2 sm:hidden">
+                    <button id="btn-export-png-mobile" class="py-2 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">Exportar PNG</button>
+                    <button id="btn-export-pdf-mobile" class="py-2 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">Exportar PDF</button>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Center Canvas Area -->
+        <main class="flex-1 flex flex-col overflow-hidden relative">
+            <div id="canvas-viewport" class="flex-1 relative overflow-hidden canvas-grid cursor-grab">
+                <!-- Transformable World Container -->
+                <div id="canvas-world" class="absolute top-0 left-0 w-[3000px] h-[2000px] origin-top-left">
+                    <!-- Dynamic SVG Connections Layer -->
+                    <svg id="edges-svg" class="absolute inset-0 w-full h-full pointer-events-none z-0">
+                        <defs>
+                            <!-- Normal Flow Arrow -->
+                            <marker id="arrow-flow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                                <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b" />
+                            </marker>
+                            <!-- UML Inheritance (Hollow Triangle) -->
+                            <marker id="arrow-inherit" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+                                <path d="M 1 1 L 11 6 L 1 11 z" fill="#ffffff" stroke="#475569" stroke-width="1.5" />
+                            </marker>
+                            <!-- UML Composition (Filled Diamond) -->
+                            <marker id="arrow-comp" viewBox="0 0 14 10" refX="13" refY="5" markerWidth="10" markerHeight="8" orient="auto-start-reverse">
+                                <path d="M 0 5 L 7 1 L 14 5 L 7 9 z" fill="#475569" />
+                            </marker>
+                            <!-- UML Aggregation (Hollow Diamond) -->
+                            <marker id="arrow-agg" viewBox="0 0 14 10" refX="13" refY="5" markerWidth="10" markerHeight="8" orient="auto-start-reverse">
+                                <path d="M 0 5 L 7 1 L 14 5 L 7 9 z" fill="#ffffff" stroke="#475569" stroke-width="1.5" />
+                            </marker>
+                            <!-- ERD Relation -->
+                            <marker id="arrow-erd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                                <path d="M 0 1 L 10 5 L 0 9 z" fill="#6366f1" />
+                            </marker>
+                        </defs>
+                        <g id="edges-layer" class="pointer-events-auto"></g>
+                        <path id="temp-edge" class="hidden" fill="none" stroke="#6366f1" stroke-width="2.5" stroke-dasharray="6,4" marker-end="url(#arrow-erd)" />
+                    </svg>
+
+                    <!-- Nodes Layer -->
+                    <div id="nodes-layer" class="absolute inset-0 z-10 pointer-events-none"></div>
+                </div>
+
+                <!-- Floating Zoom Controls -->
+                <div class="absolute bottom-4 right-4 z-20 flex items-center gap-1 bg-white/95 dark:bg-slate-900/95 backdrop-blur border border-slate-200 dark:border-slate-700 rounded-xl p-1 shadow-md">
+                    <button id="btn-zoom-out" class="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-bold">−</button>
+                    <span id="zoom-level" class="text-xs font-medium w-11 text-center">100%</span>
+                    <button id="btn-zoom-in" class="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-bold">+</button>
+                    <button id="btn-zoom-reset" title="Centrar vista" class="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-xs">⟲</button>
+                </div>
+            </div>
+
+            <!-- Bottom Multi-Sheet Tabs Bar -->
+            <div class="h-10 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0 z-20">
+                <div id="sheets-tabs" class="flex items-center gap-1"></div>
+                <button id="btn-add-sheet-tab" class="px-2.5 py-1 rounded-lg text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition-colors whitespace-nowrap shrink-0">
+                    + Nueva hoja
+                </button>
+            </div>
+        </main>
+    </div>
+
+    <!-- ==================== EDIT NODE MODAL ==================== -->
+    <div id="node-modal" class="fixed inset-0 bg-slate-950/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                <h3 class="font-semibold text-sm">Editar Nodo</h3>
+                <button id="node-modal-close" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-lg leading-none">&times;</button>
+            </div>
+            <div class="p-5 space-y-3">
+                <div>
+                    <label class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Título / Texto principal</label>
+                    <input id="node-edit-title" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+                <div id="node-edit-attrs-wrap" class="hidden">
+                    <label class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Atributos (uno por línea)</label>
+                    <textarea id="node-edit-attrs" rows="3" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+                </div>
+                <div id="node-edit-methods-wrap" class="hidden">
+                    <label class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Métodos (uno por línea)</label>
+                    <textarea id="node-edit-methods" rows="3" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+                </div>
+            </div>
+            <div class="px-5 py-3 bg-slate-50 dark:bg-slate-800/50 flex justify-end gap-2">
+                <button id="node-modal-cancel" class="px-4 py-1.5 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700">Cancelar</button>
+                <button id="node-modal-save" class="px-4 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700">Guardar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== EDIT EDGE MODAL ==================== -->
+    <div id="edge-modal" class="fixed inset-0 bg-slate-950/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                <h3 class="font-semibold text-sm">Editar Conexión / Etiqueta</h3>
+                <button id="edge-modal-close" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-lg leading-none">&times;</button>
+            </div>
+            <div class="p-5 space-y-3">
+                <div>
+                    <label class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Etiqueta (ej. Sí, No, 1 : N, hereda)</label>
+                    <input id="edge-edit-label" type="text" placeholder="Sin etiqueta" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                    <button type="button" data-quick-label="Sí" class="quick-label-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100">Sí</button>
+                    <button type="button" data-quick-label="No" class="quick-label-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100">No</button>
+                    <button type="button" data-quick-label="1 : N" class="quick-label-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100">1 : N</button>
+                    <button type="button" data-quick-label="N : M" class="quick-label-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100">N : M</button>
+                    <button type="button" data-quick-label="hereda" class="quick-label-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200">hereda</button>
+                    <button type="button" data-quick-label="" class="quick-label-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-500 border border-slate-200 hover:bg-slate-100">Limpiar</button>
+                </div>
+            </div>
+            <div class="px-5 py-3 bg-slate-50 dark:bg-slate-800/50 flex justify-end gap-2">
+                <button id="edge-modal-cancel" class="px-4 py-1.5 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700">Cancelar</button>
+                <button id="edge-modal-save" class="px-4 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700">Guardar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== CONFIRM MODAL ==================== -->
+    <div id="confirm-modal" class="fixed inset-0 bg-slate-950/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl w-full max-w-xs shadow-2xl p-5 text-center">
+            <h3 id="confirm-title" class="font-semibold text-sm mb-1.5">¿Limpiar lienzo?</h3>
+            <p id="confirm-desc" class="text-xs text-slate-500 dark:text-slate-400 mb-4">Se eliminarán todos los elementos de la hoja actual.</p>
+            <div class="flex justify-center gap-2">
+                <button id="confirm-cancel" class="px-4 py-1.5 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800">Cancelar</button>
+                <button id="confirm-ok" class="px-4 py-1.5 rounded-xl text-xs font-semibold bg-rose-600 text-white hover:bg-rose-700">Confirmar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-medium shadow-lg opacity-0 pointer-events-none transition-opacity duration-200"></div>
+
+    <!-- ==================== APPLICATION LOGIC ==================== -->
+    <script>
+        const App = {
+            mode: 'flowchart',
+            activeConnector: 'flow',
+            sheets: [],
+            activeSheetId: null,
+            sheetCounter: 1,
+            nextId: 100,
+
+            nodes: [],
+            edges: [],
+            pan: { x: 40, y: 20 },
+            zoom: 1,
+
+            selectedId: null,
+            selectedType: null,
+            isPanning: false,
+            panStart: { x: 0, y: 0 },
+            draggingNode: null,
+            dragOffset: { x: 0, y: 0 },
+            connectingFrom: null,
+            editingTarget: null,
+            lastTapTime: 0,
+            lastTapId: null,
+
+            // Definitions for all 3 diagram standards
+            definitions: {
+                flowchart: {
+                    label: 'Diagrama de Flujo',
+                    shapes: [
+                        { type: 'fc-start', name: 'Inicio / Fin', desc: 'Terminal', icon: `<div class="w-10 h-5 rounded-full border-2 border-emerald-500 bg-emerald-50"></div>` },
+                        { type: 'fc-process', name: 'Proceso', desc: 'Operación / Acción', icon: `<div class="w-10 h-5 rounded border-2 border-indigo-500 bg-indigo-50"></div>` },
+                        { type: 'fc-decision', name: 'Decisión', desc: 'Condición Sí / No', icon: `<svg class="w-9 h-7" viewBox="0 0 36 28"><polygon points="18,2 34,14 18,26 2,14" fill="#fffbeb" stroke="#f59e0b" stroke-width="2.5"/></svg>` },
+                        { type: 'fc-io', name: 'Entrada / Salida', desc: 'Datos (Teclado/Pantalla)', icon: `<div class="w-9 h-5 -skew-x-12 border-2 border-sky-500 bg-sky-50"></div>` },
+                        { type: 'fc-printer', name: 'Salida Impresora', desc: 'Documento impreso', icon: `<svg class="w-9 h-7" viewBox="0 0 36 28"><path d="M2,3 H34 V20 Q26,16 18,21 Q10,26 2,21 Z" fill="#f5f3ff" stroke="#7c3aed" stroke-width="2.5"/></svg>` }
+                    ],
+                    connectors: [
+                        { type: 'flow', name: 'Flujo Normal', defaultLabel: '' },
+                        { type: 'flow-yes', name: 'Flujo Sí', defaultLabel: 'Sí' },
+                        { type: 'flow-no', name: 'Flujo No', defaultLabel: 'No' }
+                    ]
+                },
+                uml: {
+                    label: 'Clases UML',
+                    shapes: [
+                        { type: 'uml-class', name: 'Clase', desc: 'Atributos y métodos', icon: `<div class="w-9 h-7 rounded border-2 border-indigo-500 bg-white flex flex-col"><div class="h-2 bg-indigo-500"></div><div class="flex-1 border-b border-indigo-200"></div></div>` },
+                        { type: 'uml-interface', name: 'Interfaz', desc: 'Contrato «interface»', icon: `<div class="w-9 h-7 rounded border-2 border-dashed border-violet-500 bg-violet-50"></div>` }
+                    ],
+                    connectors: [
+                        { type: 'assoc', name: 'Asociación', defaultLabel: '' },
+                        { type: 'inherit', name: 'Herencia', defaultLabel: 'hereda' },
+                        { type: 'compose', name: 'Composición', defaultLabel: 'compone' },
+                        { type: 'aggregate', name: 'Agregación', defaultLabel: 'agrega' }
+                    ]
+                },
+                erd: {
+                    label: 'Entidad-Relación',
+                    shapes: [
+                        { type: 'erd-entity', name: 'Entidad', desc: 'Tabla / Objeto', icon: `<div class="w-9 h-6 rounded border-2 border-indigo-600 bg-indigo-50"></div>` },
+                        { type: 'erd-relation', name: 'Relación', desc: 'Vínculo entre tablas', icon: `<svg class="w-9 h-7" viewBox="0 0 36 28"><polygon points="18,2 34,14 18,26 2,14" fill="#eef2ff" stroke="#6366f1" stroke-width="2.5"/></svg>` },
+                        { type: 'erd-attr', name: 'Atributo', desc: 'Campo / Columna', icon: `<div class="w-9 h-5 rounded-full border-2 border-teal-500 bg-teal-50"></div>` }
+                    ],
+                    connectors: [
+                        { type: 'erd-1n', name: 'Relación 1 : N', defaultLabel: '1 : N' },
+                        { type: 'erd-11', name: 'Relación 1 : 1', defaultLabel: '1 : 1' },
+                        { type: 'erd-nm', name: 'Relación N : M', defaultLabel: 'N : M' },
+                        { type: 'erd-link', name: 'Enlace simple', defaultLabel: '' }
+                    ]
+                }
+            },
+
+            // Prebuilt clean, well-spaced examples
+            examples: {
+                flowchart: {
+                    nodes: [
+                        { id: 'fc1', type: 'fc-start', title: 'Inicio', x: 320, y: 30 },
+                        { id: 'fc2', type: 'fc-io', title: 'Leer N°1 y N°2', x: 310, y: 120 },
+                        { id: 'fc3', type: 'fc-decision', title: 'N°1 = N°2', x: 305, y: 225 },
+                        { id: 'fc4', type: 'fc-printer', title: 'Son Iguales', x: 310, y: 365 },
+                        { id: 'fc5', type: 'fc-printer', title: 'Son Diferentes', x: 590, y: 235 },
+                        { id: 'fc6', type: 'fc-start', title: 'Fin', x: 320, y: 490 }
+                    ],
+                    edges: [
+                        { id: 'fce1', from: 'fc1', to: 'fc2', type: 'flow', label: '' },
+                        { id: 'fce2', from: 'fc2', to: 'fc3', type: 'flow', label: '' },
+                        { id: 'fce3', from: 'fc3', to: 'fc4', type: 'flow-yes', label: 'Sí' },
+                        { id: 'fce4', from: 'fc3', to: 'fc5', type: 'flow-no', label: 'No' },
+                        { id: 'fce5', from: 'fc4', to: 'fc6', type: 'flow', label: '' },
+                        { id: 'fce6', from: 'fc5', to: 'fc6', type: 'flow', label: '' }
+                    ]
+                },
+                uml: {
+                    nodes: [
+                        { id: 'u1', type: 'uml-class', title: 'Persona', attrs: '- nombre: String\n- edad: int', methods: '+ getNombre()\n+ saludar()', x: 340, y: 30 },
+                        { id: 'u2', type: 'uml-class', title: 'Estudiante', attrs: '- matricula: String\n- promedio: float', methods: '+ estudiar()\n+ inscribir()', x: 100, y: 270 },
+                        { id: 'u3', type: 'uml-class', title: 'Profesor', attrs: '- especialidad: String\n- salario: double', methods: '+ dictarClase()', x: 580, y: 270 },
+                        { id: 'u4', type: 'uml-interface', title: 'IEvaluable', attrs: '', methods: '+ calificar()', x: 340, y: 460 }
+                    ],
+                    edges: [
+                        { id: 'ue1', from: 'u2', to: 'u1', type: 'inherit', label: 'hereda' },
+                        { id: 'ue2', from: 'u3', to: 'u1', type: 'inherit', label: 'hereda' },
+                        { id: 'ue3', from: 'u3', to: 'u4', type: 'assoc', label: 'implementa' }
+                    ]
+                },
+                erd: {
+                    nodes: [
+                        { id: 'e1', type: 'erd-entity', title: 'Cliente', attrs: 'PK id_cliente\nnombre\ncorreo', x: 80, y: 170 },
+                        { id: 'e2', type: 'erd-relation', title: 'Realiza', x: 360, y: 185 },
+                        { id: 'e3', type: 'erd-entity', title: 'Pedido', attrs: 'PK id_pedido\nfecha\ntotal', x: 640, y: 170 },
+                        { id: 'e4', type: 'erd-attr', title: 'id_cliente', x: 95, y: 50 },
+                        { id: 'e5', type: 'erd-attr', title: 'total', x: 655, y: 50 }
+                    ],
+                    edges: [
+                        { id: 'ee1', from: 'e1', to: 'e2', type: 'erd-1n', label: '1' },
+                        { id: 'ee2', from: 'e2', to: 'e3', type: 'erd-1n', label: 'N' },
+                        { id: 'ee3', from: 'e4', to: 'e1', type: 'erd-link', label: '' },
+                        { id: 'ee4', from: 'e5', to: 'e3', type: 'erd-link', label: '' }
+                    ]
+                }
+            },
+
+            init() {
+                this.el = {
+                    viewport: document.getElementById('canvas-viewport'),
+                    world: document.getElementById('canvas-world'),
+                    nodesLayer: document.getElementById('nodes-layer'),
+                    edgesLayer: document.getElementById('edges-layer'),
+                    tempLine: document.getElementById('temp-edge'),
+                    paletteShapes: document.getElementById('palette-shapes'),
+                    paletteConnectors: document.getElementById('palette-connectors'),
+                    zoomLevel: document.getElementById('zoom-level'),
+                    btnDelete: document.getElementById('btn-delete-selected'),
+                    nodeModal: document.getElementById('node-modal'),
+                    edgeModal: document.getElementById('edge-modal'),
+                    confirmModal: document.getElementById('confirm-modal'),
+                    toast: document.getElementById('toast'),
+                    sheetsTabs: document.getElementById('sheets-tabs'),
+                    sidebar: document.getElementById('sidebar-palette'),
+                    sidebarBackdrop: document.getElementById('sidebar-backdrop')
+                };
+
+                this.bindEvents();
+
+                // Initialize 3 example sheets cleanly spaced
+                this.createSheet('Hoja 1 (Flujo)', 'flowchart', true);
+                this.createSheet('Hoja 2 (UML)', 'uml', true);
+                this.createSheet('Hoja 3 (ERD)', 'erd', true);
+                this.switchSheet(this.sheets[0].id);
+            },
+
+            bindEvents() {
+                // Mode switching (never overwrites current sheet!)
+                document.querySelectorAll('.mode-btn').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        this.setMode(btn.dataset.mode);
+                        this.syncActiveSheet();
+                    });
+                });
+
+                // Theme toggle
+                document.getElementById('btn-theme-toggle').addEventListener('click', () => {
+                    document.documentElement.classList.toggle('dark');
+                    this.renderEdges();
+                });
+
+                // Mobile Sidebar Drawer Controls
+                document.getElementById('btn-toggle-sidebar').addEventListener('click', () => {
+                    this.el.sidebar.classList.toggle('-translate-x-full');
+                    this.el.sidebarBackdrop.classList.toggle('hidden');
+                });
+                const closeSidebar = () => {
+                    this.el.sidebar.classList.add('-translate-x-full');
+                    this.el.sidebarBackdrop.classList.add('hidden');
+                };
+                document.getElementById('btn-close-sidebar').addEventListener('click', closeSidebar);
+                this.el.sidebarBackdrop.addEventListener('click', closeSidebar);
+
+                // Sheet Controls
+                const addBlankSheet = () => {
+                    const name = `Hoja ${this.sheetCounter++}`;
+                    const sheet = this.createSheet(name, this.mode, false);
+                    this.switchSheet(sheet.id);
+                    this.showToast(`${name} creada en blanco`);
+                };
+                document.getElementById('btn-new-sheet').addEventListener('click', addBlankSheet);
+                document.getElementById('btn-add-sheet-tab').addEventListener('click', addBlankSheet);
+
+                // Load Example button
+                const loadEx = () => {
+                    const ex = this.examples[this.mode];
+                    this.nodes = JSON.parse(JSON.stringify(ex.nodes));
+                    this.edges = JSON.parse(JSON.stringify(ex.edges));
+                    this.pan = { x: 40, y: 20 };
+                    this.zoom = 1;
+                    this.clearSelection();
+                    this.syncActiveSheet();
+                    this.render();
+                    this.updateTransform();
+                    closeSidebar();
+                    this.showToast(`Ejemplo de ${this.definitions[this.mode].label} cargado`);
+                };
+                document.getElementById('btn-load-example').addEventListener('click', loadEx);
+                document.getElementById('btn-load-example-mobile').addEventListener('click', loadEx);
+
+                // Delete & Clear
+                this.el.btnDelete.addEventListener('click', () => this.deleteSelected());
+                document.getElementById('btn-clear-canvas').addEventListener('click', () => {
+                    this.openConfirm('¿Limpiar lienzo?', 'Se eliminarán todos los nodos y líneas de esta hoja.', () => {
+                        this.nodes = [];
+                        this.edges = [];
+                        this.pan = { x: 40, y: 20 };
+                        this.zoom = 1;
+                        this.clearSelection();
+                        this.syncActiveSheet();
+                        this.render();
+                        this.updateTransform();
+                        this.showToast('Lienzo limpiado');
+                    });
+                });
+
+                // Export PNG & PDF
+                const doPng = () => { closeSidebar(); this.exportPNG(); };
+                const doPdf = () => { closeSidebar(); this.exportPDF(); };
+                document.getElementById('btn-export-png').addEventListener('click', doPng);
+                document.getElementById('btn-export-png-mobile').addEventListener('click', doPng);
+                document.getElementById('btn-export-pdf').addEventListener('click', doPdf);
+                document.getElementById('btn-export-pdf-mobile').addEventListener('click', doPdf);
+
+                // Zoom Controls
+                document.getElementById('btn-zoom-in').addEventListener('click', () => this.setZoom(this.zoom + 0.1));
+                document.getElementById('btn-zoom-out').addEventListener('click', () => this.setZoom(this.zoom - 0.1));
+                document.getElementById('btn-zoom-reset').addEventListener('click', () => {
+                    this.zoom = 1;
+                    this.pan = { x: 40, y: 20 };
+                    this.updateTransform();
+                });
+
+                // Keyboard Shortcuts
+                window.addEventListener('keydown', (e) => {
+                    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+                    if ((e.key === 'Delete' || e.key === 'Backspace') && this.selectedId) {
+                        this.deleteSelected();
+                    }
+                });
+
+                // Canvas Drag & Drop from Sidebar
+                this.el.viewport.addEventListener('dragover', (e) => e.preventDefault());
+                this.el.viewport.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    const shapeType = e.dataTransfer.getData('shape-type');
+                    if (!shapeType) return;
+                    const coords = this.clientToWorld(e.clientX, e.clientY);
+                    this.addNodeByType(shapeType, coords.x - 80, coords.y - 35);
+                });
+
+                // Viewport Panning & Deselect (Mouse & Touch)
+                const startPan = (clientX, clientY, target) => {
+                    if (target === this.el.viewport || target === this.el.world || target.id === 'edges-svg') {
+                        this.clearSelection();
+                        this.isPanning = true;
+                        this.panStart = { x: clientX - this.pan.x, y: clientY - this.pan.y };
+                        this.el.viewport.classList.add('cursor-grabbing');
+                    }
+                };
+                this.el.viewport.addEventListener('mousedown', (e) => startPan(e.clientX, e.clientY, e.target));
+                this.el.viewport.addEventListener('touchstart', (e) => {
+                    if (e.touches.length === 1) startPan(e.touches[0].clientX, e.touches[0].clientY, e.target);
+                }, { passive: true });
+
+                const handleMove = (clientX, clientY) => {
+                    if (this.isPanning) {
+                        this.pan.x = clientX - this.panStart.x;
+                        this.pan.y = clientY - this.panStart.y;
+                        this.updateTransform();
+                    } else if (this.draggingNode) {
+                        const coords = this.clientToWorld(clientX, clientY);
+                        this.draggingNode.x = Math.max(0, coords.x - this.dragOffset.x);
+                        this.draggingNode.y = Math.max(0, coords.y - this.dragOffset.y);
+                        const nodeEl = document.getElementById(this.draggingNode.id);
+                        if (nodeEl) {
+                            nodeEl.style.left = this.draggingNode.x + 'px';
+                            nodeEl.style.top = this.draggingNode.y + 'px';
+                        }
+                        this.renderEdges();
+                    } else if (this.connectingFrom) {
+                        const coords = this.clientToWorld(clientX, clientY);
+                        const start = this.getNodeCenter(this.connectingFrom);
+                        this.el.tempLine.setAttribute('d', `M ${start.x} ${start.y} L ${coords.x} ${coords.y}`);
+                    }
+                };
+                window.addEventListener('mousemove', (e) => handleMove(e.clientX, e.clientY));
+                window.addEventListener('touchmove', (e) => {
+                    if ((this.isPanning || this.draggingNode || this.connectingFrom) && e.touches.length === 1) {
+                        e.preventDefault();
+                        handleMove(e.touches[0].clientX, e.touches[0].clientY);
+                    }
+                }, { passive: false });
+
+                const handleEnd = (e) => {
+                    if (this.isPanning) {
+                        this.isPanning = false;
+                        this.el.viewport.classList.remove('cursor-grabbing');
+                    }
+                    if (this.draggingNode) {
+                        this.draggingNode = null;
+                        this.syncActiveSheet();
+                    }
+                    if (this.connectingFrom) {
+                        if (e && e.changedTouches && e.changedTouches.length > 0) {
+                            const t = e.changedTouches[0];
+                            const targetEl = document.elementFromPoint(t.clientX, t.clientY)?.closest('.diagram-node');
+                            if (targetEl && targetEl.id && targetEl.id !== this.connectingFrom) {
+                                this.createEdge(this.connectingFrom, targetEl.id);
+                            }
+                        }
+                        this.connectingFrom = null;
+                        this.el.tempLine.classList.add('hidden');
+                        this.el.viewport.classList.remove('connecting-mode');
+                    }
+                };
+                window.addEventListener('mouseup', () => handleEnd(null));
+                window.addEventListener('touchend', (e) => handleEnd(e));
+
+                // Node Edit Modal Events
+                document.getElementById('node-modal-close').addEventListener('click', () => this.closeModals());
+                document.getElementById('node-modal-cancel').addEventListener('click', () => this.closeModals());
+                document.getElementById('node-modal-save').addEventListener('click', () => {
+                    if (this.editingTarget) {
+                        this.editingTarget.title = document.getElementById('node-edit-title').value.trim() || 'Sin título';
+                        if (this.editingTarget.type === 'uml-class' || this.editingTarget.type === 'uml-interface' || this.editingTarget.type === 'erd-entity') {
+                            this.editingTarget.attrs = document.getElementById('node-edit-attrs').value;
+                        }
+                        if (this.editingTarget.type === 'uml-class' || this.editingTarget.type === 'uml-interface') {
+                            this.editingTarget.methods = document.getElementById('node-edit-methods').value;
+                        }
+                        this.syncActiveSheet();
+                        this.render();
+                    }
+                    this.closeModals();
+                });
+
+                // Edge Edit Modal Events
+                document.getElementById('edge-modal-close').addEventListener('click', () => this.closeModals());
+                document.getElementById('edge-modal-cancel').addEventListener('click', () => this.closeModals());
+                document.querySelectorAll('.quick-label-btn').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        document.getElementById('edge-edit-label').value = btn.dataset.quickLabel;
+                    });
+                });
+                document.getElementById('edge-modal-save').addEventListener('click', () => {
+                    if (this.editingTarget) {
+                        this.editingTarget.label = document.getElementById('edge-edit-label').value.trim();
+                        this.syncActiveSheet();
+                        this.renderEdges();
+                    }
+                    this.closeModals();
+                });
+            },
+
+            createSheet(name, mode, withExample = false) {
+                const id = `sheet-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+                const ex = withExample ? this.examples[mode] : { nodes: [], edges: [] };
+                const sheet = {
+                    id,
+                    name,
+                    mode,
+                    nodes: JSON.parse(JSON.stringify(ex.nodes)),
+                    edges: JSON.parse(JSON.stringify(ex.edges)),
+                    pan: { x: 40, y: 20 },
+                    zoom: 1
+                };
+                this.sheets.push(sheet);
+                this.sheetCounter = Math.max(this.sheetCounter, this.sheets.length + 1);
+                return sheet;
+            },
+
+            syncActiveSheet() {
+                const s = this.sheets.find(x => x.id === this.activeSheetId);
+                if (!s) return;
+                s.mode = this.mode;
+                s.nodes = JSON.parse(JSON.stringify(this.nodes));
+                s.edges = JSON.parse(JSON.stringify(this.edges));
+                s.pan = { ...this.pan };
+                s.zoom = this.zoom;
+            },
+
+            switchSheet(id) {
+                if (this.activeSheetId) this.syncActiveSheet();
+                const s = this.sheets.find(x => x.id === id);
+                if (!s) return;
+                this.activeSheetId = s.id;
+                this.nodes = JSON.parse(JSON.stringify(s.nodes));
+                this.edges = JSON.parse(JSON.stringify(s.edges));
+                this.pan = { ...s.pan };
+                this.zoom = s.zoom;
+                this.clearSelection();
+                this.setMode(s.mode);
+                this.renderSheetsBar();
+                this.render();
+                this.updateTransform();
+            },
+
+            closeSheet(id) {
+                if (this.sheets.length <= 1) return;
+                const idx = this.sheets.findIndex(x => x.id === id);
+                this.sheets.splice(idx, 1);
+                if (this.activeSheetId === id) {
+                    const next = this.sheets[Math.max(0, idx - 1)];
+                    this.activeSheetId = null;
+                    this.switchSheet(next.id);
+                } else {
+                    this.renderSheetsBar();
+                }
+            },
+
+            renderSheetsBar() {
+                this.el.sheetsTabs.innerHTML = '';
+                this.sheets.forEach(s => {
+                    const active = s.id === this.activeSheetId;
+                    const tab = document.createElement('div');
+                    tab.className = `flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium cursor-pointer transition-colors whitespace-nowrap ${
+                        active
+                            ? 'bg-indigo-600 text-white shadow-sm'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                    }`;
+                    tab.innerHTML = `<span>${s.name}</span>`;
+                    tab.addEventListener('click', () => this.switchSheet(s.id));
+
+                    if (this.sheets.length > 1) {
+                        const x = document.createElement('button');
+                        x.className = `ml-1 rounded hover:bg-black/20 px-1 leading-none`;
+                        x.textContent = '×';
+                        x.addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            this.closeSheet(s.id);
+                        });
+                        tab.appendChild(x);
+                    }
+                    this.el.sheetsTabs.appendChild(tab);
+                });
+            },
+
+            setMode(mode) {
+                this.mode = mode;
+                this.activeConnector = this.definitions[mode].connectors[0].type;
+
+                document.querySelectorAll('.mode-btn').forEach(btn => {
+                    if (btn.dataset.mode === mode) {
+                        btn.className = 'mode-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-sm';
+                    } else {
+                        btn.className = 'mode-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white';
+                    }
+                });
+
+                this.renderPalette();
+            },
+
+            renderPalette() {
+                const def = this.definitions[this.mode];
+                this.el.paletteShapes.innerHTML = '';
+                def.shapes.forEach(s => {
+                    const item = document.createElement('div');
+                    item.draggable = true;
+                    item.dataset.shape = s.type;
+                    item.className = 'flex items-center gap-3 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 hover:border-indigo-400 dark:hover:border-indigo-500 cursor-grab active:cursor-grabbing transition-all select-none';
+                    item.innerHTML = `
+                        <div class="w-10 flex items-center justify-center shrink-0">${s.icon}</div>
+                        <div class="min-w-0">
+                            <div class="text-xs font-semibold truncate">${s.name}</div>
+                            <div class="text-[10px] text-slate-500 dark:text-slate-400 truncate">${s.desc}</div>
+                        </div>
+                    `;
+                    item.addEventListener('dragstart', (e) => e.dataTransfer.setData('shape-type', s.type));
+                    item.addEventListener('click', () => {
+                        const rect = this.el.viewport.getBoundingClientRect();
+                        const center = this.clientToWorld(rect.left + rect.width / 2, rect.top + rect.height / 2);
+                        const offset = (this.nodes.length % 5) * 20;
+                        this.addNodeByType(s.type, center.x - 80 + offset, center.y - 35 + offset);
+                        if (window.innerWidth < 768) {
+                            this.el.sidebar.classList.add('-translate-x-full');
+                            this.el.sidebarBackdrop.classList.add('hidden');
+                        }
+                    });
+                    this.el.paletteShapes.appendChild(item);
+                });
+
+                this.el.paletteConnectors.innerHTML = '';
+                def.connectors.forEach(c => {
+                    const btn = document.createElement('button');
+                    const isActive = c.type === this.activeConnector;
+                    btn.className = `w-full text-left px-3 py-2 rounded-xl text-xs font-medium border transition-all ${
+                        isActive
+                            ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-400 dark:border-indigo-500 text-indigo-700 dark:text-indigo-300'
+                            : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`;
+                    btn.textContent = c.name;
+                    btn.addEventListener('click', () => {
+                        this.activeConnector = c.type;
+                        this.renderPalette();
+                    });
+                    this.el.paletteConnectors.appendChild(btn);
+                });
+            },
+
+            addNodeByType(type, x, y) {
+                const defaults = {
+                    'fc-start': { title: 'Inicio / Fin' },
+                    'fc-process': { title: 'Proceso' },
+                    'fc-decision': { title: '¿Condición?' },
+                    'fc-io': { title: 'Leer / Escribir' },
+                    'fc-printer': { title: 'Imprimir Reporte' },
+                    'uml-class': { title: 'NuevaClase', attrs: '- id: int', methods: '+ metodo()' },
+                    'uml-interface': { title: 'INuevaInterfaz', attrs: '', methods: '+ ejecutar()' },
+                    'erd-entity': { title: 'Entidad', attrs: 'PK id\nnombre' },
+                    'erd-relation': { title: 'Relación' },
+                    'erd-attr': { title: 'atributo' }
+                };
+                const d = defaults[type] || { title: 'Nodo' };
+                const node = { id: `n-${this.nextId++}`, type, x: Math.max(20, x), y: Math.max(20, y), ...d };
+                this.nodes.push(node);
+                this.syncActiveSheet();
+                this.render();
+                this.selectItem(node.id, 'node');
+            },
+
+            createEdge(fromId, toId) {
+                const connDef = this.definitions[this.mode].connectors.find(c => c.type === this.activeConnector);
+                this.edges.push({
+                    id: `e-${this.nextId++}`,
+                    from: fromId,
+                    to: toId,
+                    type: this.activeConnector,
+                    label: connDef?.defaultLabel || ''
+                });
+                this.syncActiveSheet();
+                this.renderEdges();
+            },
+
+            selectItem(id, type) {
+                this.selectedId = id;
+                this.selectedType = type;
+                this.el.btnDelete.disabled = false;
+                document.querySelectorAll('.diagram-node').forEach(el => {
+                    el.classList.toggle('node-selected', type === 'node' && el.id === id);
+                });
+                this.renderEdges();
+            },
+
+            clearSelection() {
+                this.selectedId = null;
+                this.selectedType = null;
+                this.el.btnDelete.disabled = true;
+                document.querySelectorAll('.diagram-node').forEach(el => el.classList.remove('node-selected'));
+                this.renderEdges();
+            },
+
+            deleteSelected() {
+                if (!this.selectedId) return;
+                if (this.selectedType === 'node') {
+                    this.nodes = this.nodes.filter(n => n.id !== this.selectedId);
+                    this.edges = this.edges.filter(e => e.from !== this.selectedId && e.to !== this.selectedId);
+                } else {
+                    this.edges = this.edges.filter(e => e.id !== this.selectedId);
+                }
+                this.clearSelection();
+                this.syncActiveSheet();
+                this.render();
+                this.showToast('Elemento eliminado');
+            },
+
+            clientToWorld(cx, cy) {
+                const rect = this.el.viewport.getBoundingClientRect();
+                return {
+                    x: (cx - rect.left - this.pan.x) / this.zoom,
+                    y: (cy - rect.top - this.pan.y) / this.zoom
+                };
+            },
+
+            setZoom(val) {
+                this.zoom = Math.min(2, Math.max(0.4, Number(val.toFixed(2))));
+                this.updateTransform();
+            },
+
+            updateTransform() {
+                this.el.world.style.transform = `translate(${this.pan.x}px, ${this.pan.y}px) scale(${this.zoom})`;
+                this.el.zoomLevel.textContent = Math.round(this.zoom * 100) + '%';
+            },
+
+            getNodeBox(node) {
+                const el = document.getElementById(node.id);
+                if (el) {
+                    return { x: node.x, y: node.y, w: el.offsetWidth, h: el.offsetHeight };
+                }
+                return { x: node.x, y: node.y, w: 160, h: 64 };
+            },
+
+            getNodeCenter(id) {
+                const node = this.nodes.find(n => n.id === id);
+                if (!node) return { x: 0, y: 0 };
+                const b = this.getNodeBox(node);
+                return { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+            },
+
+            // Exact edge-to-edge anchor points so lines never disappear behind shapes
+            getEdgeAnchors(fromNode, toNode) {
+                const a = this.getNodeBox(fromNode);
+                const b = this.getNodeBox(toNode);
+                const acx = a.x + a.w / 2, acy = a.y + a.h / 2;
+                const bcx = b.x + b.w / 2, bcy = b.y + b.h / 2;
+                const dx = bcx - acx, dy = bcy - acy;
+
+                let p1, p2;
+                if (Math.abs(dx) > Math.abs(dy)) {
+                    if (dx > 0) {
+                        p1 = { x: a.x + a.w, y: acy };
+                        p2 = { x: b.x, y: bcy };
+                    } else {
+                        p1 = { x: a.x, y: acy };
+                        p2 = { x: b.x + b.w, y: bcy };
+                    }
+                } else {
+                    if (dy > 0) {
+                        p1 = { x: acx, y: a.y + a.h };
+                        p2 = { x: bcx, y: b.y };
+                    } else {
+                        p1 = { x: acx, y: a.y };
+                        p2 = { x: bcx, y: b.y + b.h };
+                    }
+                }
+                return { p1, p2 };
+            },
+
+            render() {
+                this.el.nodesLayer.innerHTML = '';
+                this.nodes.forEach(node => {
+                    const el = document.createElement('div');
+                    el.id = node.id;
+                    el.style.left = node.x + 'px';
+                    el.style.top = node.y + 'px';
+                    el.className = `diagram-node absolute pointer-events-auto cursor-move select-none ${this.selectedType === 'node' && this.selectedId === node.id ? 'node-selected' : ''}`;
+
+                    if (node.type === 'fc-start') {
+                        el.className += ' w-36 h-12 rounded-full border-2 border-emerald-500 bg-emerald-50 dark:bg-emerald-950/80 text-emerald-900 dark:text-emerald-100 flex items-center justify-center font-semibold text-xs px-3 shadow-sm';
+                        el.innerHTML = `<span class="pointer-events-none truncate">${node.title}</span>`;
+                    } else if (node.type === 'fc-process') {
+                        el.className += ' w-40 h-14 rounded-lg border-2 border-indigo-500 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 flex items-center justify-center font-medium text-xs px-3 text-center shadow-sm';
+                        el.innerHTML = `<span class="pointer-events-none">${node.title}</span>`;
+                    } else if (node.type === 'fc-decision' || node.type === 'erd-relation') {
+                        const stroke = node.type === 'fc-decision' ? '#f59e0b' : '#6366f1';
+                        const fill = document.documentElement.classList.contains('dark')
+                            ? (node.type === 'fc-decision' ? '#451a03' : '#1e1b4b')
+                            : (node.type === 'fc-decision' ? '#fffbeb' : '#eef2ff');
+                        el.className += ' w-44 h-24 flex items-center justify-center';
+                        el.innerHTML = `
+                            <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 176 96">
+                                <polygon points="88,4 172,48 88,92 4,48" fill="${fill}" stroke="${stroke}" stroke-width="2.5" stroke-linejoin="round"/>
+                            </svg>
+                            <span class="relative pointer-events-none text-xs font-semibold text-center px-6 leading-tight">${node.title}</span>
+                        `;
+                    } else if (node.type === 'fc-io') {
+                        el.className += ' w-40 h-14 flex items-center justify-center';
+                        el.innerHTML = `
+                            <div class="absolute inset-0 -skew-x-12 rounded border-2 border-sky-500 bg-sky-50 dark:bg-sky-950/80 shadow-sm pointer-events-none"></div>
+                            <span class="relative pointer-events-none text-xs font-medium text-sky-900 dark:text-sky-100 px-3 text-center">${node.title}</span>
+                        `;
+                    } else if (node.type === 'fc-printer') {
+                        const fill = document.documentElement.classList.contains('dark') ? '#2e1065' : '#f5f3ff';
+                        el.className += ' w-40 h-16 flex items-center justify-center';
+                        el.innerHTML = `
+                            <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 160 64" preserveAspectRatio="none">
+                                <path d="M3,3 H157 V48 Q120,38 80,52 Q40,66 3,52 Z" fill="${fill}" stroke="#7c3aed" stroke-width="2.5" stroke-linejoin="round"/>
+                            </svg>
+                            <span class="relative pointer-events-none text-xs font-medium text-violet-950 dark:text-violet-100 px-3 pb-2 text-center">${node.title}</span>
+                        `;
+                    } else if (node.type === 'uml-class' || node.type === 'uml-interface') {
+                        const isInt = node.type === 'uml-interface';
+                        const attrs = (node.attrs || '').split('\n').filter(Boolean).map(l => `<div>${l}</div>`).join('');
+                        const methods = (node.methods || '').split('\n').filter(Boolean).map(l => `<div>${l}</div>`).join('');
+                        el.className += ` w-48 rounded-lg bg-white dark:bg-slate-900 shadow-md border-2 ${isInt ? 'border-dashed border-violet-500' : 'border-indigo-500'} overflow-hidden`;
+                        el.innerHTML = `
+                            <div class="${isInt ? 'bg-violet-50 dark:bg-violet-950/60 text-violet-800 dark:text-violet-200' : 'bg-indigo-600 text-white'} px-3 py-1.5 text-center pointer-events-none">
+                                ${isInt ? '<div class="text-[9px] uppercase tracking-wider opacity-80">«interface»</div>' : ''}
+                                <div class="text-xs font-bold">${node.title}</div>
+                            </div>
+                            ${!isInt ? `<div class="px-2.5 py-1.5 text-[11px] font-mono border-b border-slate-200 dark:border-slate-700 min-h-[24px] pointer-events-none">${attrs || '<span class="opacity-40">- atributos</span>'}</div>` : ''}
+                            <div class="px-2.5 py-1.5 text-[11px] font-mono min-h-[24px] pointer-events-none">${methods || '<span class="opacity-40">+ métodos()</span>'}</div>
+                        `;
+                    } else if (node.type === 'erd-entity') {
+                        const attrs = (node.attrs || '').split('\n').filter(Boolean).map(l => `<div>${l}</div>`).join('');
+                        el.className += ' w-44 rounded-lg border-2 border-indigo-600 bg-white dark:bg-slate-900 shadow-md overflow-hidden';
+                        el.innerHTML = `
+                            <div class="bg-indigo-600 text-white px-3 py-1.5 text-center text-xs font-bold pointer-events-none">${node.title}</div>
+                            <div class="px-2.5 py-1.5 text-[11px] font-mono min-h-[28px] pointer-events-none">${attrs || '<span class="opacity-40">PK id</span>'}</div>
+                        `;
+                    } else if (node.type === 'erd-attr') {
+                        el.className += ' w-36 h-11 rounded-full border-2 border-teal-500 bg-teal-50 dark:bg-teal-950/80 text-teal-900 dark:text-teal-100 flex items-center justify-center text-xs font-medium px-3 shadow-sm';
+                        el.innerHTML = `<span class="pointer-events-none truncate">${node.title}</span>`;
+                    }
+
+                    // Connection Port Handle
+                    const port = document.createElement('div');
+                    port.title = 'Arrastra hacia otro nodo para conectar';
+                    port.className = 'port absolute -right-3 top-1/2 -translate-y-1/2 w-6 h-6 sm:w-5 sm:h-5 rounded-full bg-indigo-600 border-2 border-white dark:border-slate-900 shadow cursor-crosshair z-10';
+                    const startConnect = (e) => {
+                        e.stopPropagation();
+                        this.connectingFrom = node.id;
+                        this.el.tempLine.classList.remove('hidden');
+                        this.el.viewport.classList.add('connecting-mode');
+                    };
+                    port.addEventListener('mousedown', startConnect);
+                    port.addEventListener('touchstart', startConnect, { passive: true });
+                    el.appendChild(port);
+
+                    // Node Drag Start (Mouse & Touch)
+                    const startNodeDrag = (clientX, clientY, target, e) => {
+                        if (target === port) return;
+                        e.stopPropagation();
+                        this.selectItem(node.id, 'node');
+                        const coords = this.clientToWorld(clientX, clientY);
+                        this.draggingNode = node;
+                        this.dragOffset = { x: coords.x - node.x, y: coords.y - node.y };
+                    };
+                    el.addEventListener('mousedown', (e) => startNodeDrag(e.clientX, e.clientY, e.target, e));
+                    el.addEventListener('touchstart', (e) => {
+                        if (e.touches.length === 1) {
+                            const now = Date.now();
+                            if (this.lastTapId === node.id && now - this.lastTapTime < 300) {
+                                this.openNodeModal(node);
+                                this.lastTapId = null;
+                                return;
+                            }
+                            this.lastTapId = node.id;
+                            this.lastTapTime = now;
+                            startNodeDrag(e.touches[0].clientX, e.touches[0].clientY, e.target, e);
+                        }
+                    }, { passive: true });
+
+                    // Complete Connection on MouseUp
+                    el.addEventListener('mouseup', (e) => {
+                        if (this.connectingFrom && this.connectingFrom !== node.id) {
+                            e.stopPropagation();
+                            this.createEdge(this.connectingFrom, node.id);
+                            this.connectingFrom = null;
+                            this.el.tempLine.classList.add('hidden');
+                            this.el.viewport.classList.remove('connecting-mode');
+                        }
+                    });
+
+                    // Double click to edit
+                    el.addEventListener('dblclick', (e) => {
+                        e.stopPropagation();
+                        this.openNodeModal(node);
+                    });
+
+                    this.el.nodesLayer.appendChild(el);
+                });
+
+                this.renderEdges();
+            },
+
+            renderEdges() {
+                this.el.edgesLayer.innerHTML = '';
+                const isDark = document.documentElement.classList.contains('dark');
+
+                this.edges.forEach(edge => {
+                    const fromNode = this.nodes.find(n => n.id === edge.from);
+                    const toNode = this.nodes.find(n => n.id === edge.to);
+                    if (!fromNode || !toNode) return;
+
+                    const { p1, p2 } = this.getEdgeAnchors(fromNode, toNode);
+                    const isSelected = this.selectedType === 'edge' && this.selectedId === edge.id;
+
+                    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+                    g.className = 'cursor-pointer';
+
+                    let stroke = isDark ? '#94a3b8' : '#475569';
+                    let marker = 'url(#arrow-flow)';
+                    let dash = '';
+
+                    if (edge.type === 'inherit') { marker = 'url(#arrow-inherit)'; }
+                    else if (edge.type === 'compose') { marker = 'url(#arrow-comp)'; }
+                    else if (edge.type === 'aggregate') { marker = 'url(#arrow-agg)'; }
+                    else if (edge.type.startsWith('erd-')) { stroke = '#6366f1'; marker = edge.type === 'erd-link' ? '' : 'url(#arrow-erd)'; }
+                    else if (edge.type === 'flow-yes') { stroke = '#10b981'; }
+                    else if (edge.type === 'flow-no') { stroke = '#f43f5e'; }
+
+                    if (isSelected) stroke = '#4f46e5';
+
+                    // Invisible wide hit area
+                    const hit = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                    hit.setAttribute('d', `M ${p1.x} ${p1.y} L ${p2.x} ${p2.y}`);
+                    hit.setAttribute('stroke', 'transparent');
+                    hit.setAttribute('stroke-width', '16');
+                    hit.setAttribute('fill', 'none');
+                    g.appendChild(hit);
+
+                    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                    path.setAttribute('d', `M ${p1.x} ${p1.y} L ${p2.x} ${p2.y}`);
+                    path.setAttribute('stroke', stroke);
+                    path.setAttribute('stroke-width', isSelected ? '3' : '2.2');
+                    path.setAttribute('fill', 'none');
+                    if (dash) path.setAttribute('stroke-dasharray', dash);
+                    if (marker) path.setAttribute('marker-end', marker);
+                    g.appendChild(path);
+
+                    // Crisp Label Badge
+                    if (edge.label) {
+                        const mx = (p1.x + p2.x) / 2;
+                        const my = (p1.y + p2.y) / 2;
+                        const fo = document.createElementNS('http://www.w3.org/2000/svg', 'foreignObject');
+                        fo.setAttribute('x', mx - 60);
+                        fo.setAttribute('y', my - 14);
+                        fo.setAttribute('width', '120');
+                        fo.setAttribute('height', '28');
+                        fo.style.overflow = 'visible';
+                        fo.innerHTML = `<div xmlns="http://www.w3.org/1999/xhtml" class="flex items-center justify-center h-full">
+                            <span class="edge-label-badge px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100 shadow-sm whitespace-nowrap">${edge.label}</span>
+                        </div>`;
+                        g.appendChild(fo);
+                    }
+
+                    g.addEventListener('mousedown', (e) => {
+                        e.stopPropagation();
+                        this.selectItem(edge.id, 'edge');
+                    });
+                    g.addEventListener('touchstart', (e) => {
+                        e.stopPropagation();
+                        const now = Date.now();
+                        if (this.lastTapId === edge.id && now - this.lastTapTime < 300) {
+                            this.openEdgeModal(edge);
+                            this.lastTapId = null;
+                            return;
+                        }
+                        this.lastTapId = edge.id;
+                        this.lastTapTime = now;
+                        this.selectItem(edge.id, 'edge');
+                    }, { passive: true });
+                    g.addEventListener('dblclick', (e) => {
+                        e.stopPropagation();
+                        this.openEdgeModal(edge);
+                    });
+
+                    this.el.edgesLayer.appendChild(g);
+                });
+            },
+
+            openNodeModal(node) {
+                this.editingTarget = node;
+                document.getElementById('node-edit-title').value = node.title || '';
+                const showAttrs = node.type === 'uml-class' || node.type === 'erd-entity';
+                const showMethods = node.type === 'uml-class' || node.type === 'uml-interface';
+                document.getElementById('node-edit-attrs-wrap').classList.toggle('hidden', !showAttrs);
+                document.getElementById('node-edit-methods-wrap').classList.toggle('hidden', !showMethods);
+                document.getElementById('node-edit-attrs').value = node.attrs || '';
+                document.getElementById('node-edit-methods').value = node.methods || '';
+                this.el.nodeModal.classList.remove('hidden');
+                this.el.nodeModal.classList.add('flex');
+            },
+
+            openEdgeModal(edge) {
+                this.editingTarget = edge;
+                document.getElementById('edge-edit-label').value = edge.label || '';
+                this.el.edgeModal.classList.remove('hidden');
+                this.el.edgeModal.classList.add('flex');
+            },
+
+            closeModals() {
+                this.el.nodeModal.classList.add('hidden');
+                this.el.nodeModal.classList.remove('flex');
+                this.el.edgeModal.classList.add('hidden');
+                this.el.edgeModal.classList.remove('flex');
+                this.el.confirmModal.classList.add('hidden');
+                this.el.confirmModal.classList.remove('flex');
+                this.editingTarget = null;
+            },
+
+            openConfirm(title, desc, onConfirm) {
+                document.getElementById('confirm-title').textContent = title;
+                document.getElementById('confirm-desc').textContent = desc;
+                this.el.confirmModal.classList.remove('hidden');
+                this.el.confirmModal.classList.add('flex');
+                document.getElementById('confirm-cancel').onclick = () => this.closeModals();
+                document.getElementById('confirm-ok').onclick = () => {
+                    this.closeModals();
+                    onConfirm();
+                };
+            },
+
+            async exportPNG() {
+                this.showToast('Generando PNG...');
+                this.clearSelection();
+                try {
+                    const canvas = await html2canvas(this.el.viewport, { scale: 2, useCORS: true });
+                    const link = document.createElement('a');
+                    link.download = `DiagramLab-${this.mode}.png`;
+                    link.href = canvas.toDataURL('image/png');
+                    link.click();
+                    this.showToast('PNG descargado');
+                } catch (err) {
+                    this.showToast('Error al exportar PNG');
+                }
+            },
+
+            async exportPDF() {
+                this.showToast('Generando PDF...');
+                this.clearSelection();
+                try {
+                    const canvas = await html2canvas(this.el.viewport, { scale: 2, useCORS: true });
+                    const imgData = canvas.toDataURL('image/png');
+                    const { jsPDF } = window.jspdf;
+                    const pdf = new jsPDF({
+                        orientation: canvas.width > canvas.height ? 'l' : 'p',
+                        unit: 'px',
+                        format: [canvas.width, canvas.height]
+                    });
+                    pdf.addImage(imgData, 'PNG', 0, 0, canvas.width, canvas.height);
+                    pdf.save(`DiagramLab-${this.mode}.pdf`);
+                    this.showToast('PDF descargado');
+                } catch (err) {
+                    this.showToast('Error al exportar PDF');
+                }
+            },
+
+            showToast(msg) {
+                this.el.toast.textContent = msg;
+                this.el.toast.classList.remove('opacity-0');
+                clearTimeout(this.toastTimer);
+                this.toastTimer = setTimeout(() => this.el.toast.classList.add('opacity-0'), 2200);
+            }
+        };
+
+        window.addEventListener('DOMContentLoaded', () => App.init());
+    </script>
+</body>
+</html>
